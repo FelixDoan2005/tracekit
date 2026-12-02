@@ -29,6 +29,7 @@ option(TRACEKIT_BUILD_EXAMPLES   "Build Tracekit examples"   ${PROJECT_IS_TOP_LE
 option(TRACEKIT_INSTALL          "Generate Tracekit install rules" ${PROJECT_IS_TOP_LEVEL})
 
 if(TRACEKIT_BUILD_TESTS)
+    enable_testing()
     add_subdirectory(tests)
 endif()
 

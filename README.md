@@ -1,5 +1,7 @@
 # Tracekit
 
+[![CI](https://github.com/FelixDoan2005/tracekit/actions/workflows/ci.yml/badge.svg)](https://github.com/FelixDoan2005/tracekit/actions/workflows/ci.yml)
+
 A lightweight, header-only C++20 instrumentation profiler with no runtime dependencies.
 
 Tracekit records timed scopes in your code and exports them as Chrome Trace JSON, which you can inspect in [Perfetto](https://ui.perfetto.dev).
@@ -27,7 +29,7 @@ target_link_libraries(my_app PRIVATE tracekit::tracekit)
 ```cmake
 include(FetchContent)
 FetchContent_Declare(tracekit
-    GIT_REPOSITORY https://github.com/<user>/tracekit.git
+    GIT_REPOSITORY https://github.com/FelixDoan2005/tracekit.git
     GIT_TAG        main
 )
 FetchContent_MakeAvailable(tracekit)
@@ -53,6 +55,14 @@ Then include the header:
 cmake -S . -B build
 cmake --build build
 ```
+
+To run the tests (GoogleTest is downloaded automatically at configure time):
+
+```sh
+ctest --test-dir build -C Debug --output-on-failure
+```
+
+Code is formatted with clang-format and checked with clang-tidy (see `.clang-format` and `.clang-tidy`); CI enforces both.
 
 To install:
 

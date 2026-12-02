@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to the same branch or PR cancels the run already in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC,        os: ubuntu-24.04, cxx: g++ }
+          - { name: Linux Clang,      os: ubuntu-24.04, cxx: clang++ }
+          - { name: Windows MSVC,     os: windows-2025 }
+          - { name: macOS AppleClang, os: macos-15 }
+          - name: ASan + UBSan
+            os: ubuntu-24.04
+            cxx: clang++
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+          - name: TSan
+            os: ubuntu-24.04
+            cxx: clang++
+            flags: -fsanitize=thread
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # ASan and TSan reserve fixed address ranges for shadow memory. With 32-bit ASLR
+      # entropy, libraries can be mapped inside those ranges and the sanitizer aborts
+      # before any test runs. 28 bits restores the layout sanitizers expect.
+      - name: Reduce ASLR entropy for sanitizers
+        if: matrix.flags
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # Compiler and flags are passed only when set, so MSVC and macOS keep their defaults.
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          ${{ matrix.cxx && format('-DCMAKE_CXX_COMPILER={0}', matrix.cxx) || '' }}
+          ${{ matrix.flags && format('"-DCMAKE_CXX_FLAGS={0}"', matrix.flags) || '' }}
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure
+
+  lint:
+    name: clang-format + clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # clang-format is pinned to match the version used locally, so formatting agrees.
+      - name: Install tools
+        run: |
+          pipx install clang-format==19.1.5
+          sudo apt-get update && sudo apt-get install -y clang-tidy-18
+
+      - name: clang-format
+        run: clang-format --dry-run --Werror $(git ls-files '*.hpp' '*.cpp')
+
+      - name: clang-tidy
+        run: |
+          cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          clang-tidy-18 -p build tests/*.cpp examples/*.cpp
+
+  # Installs Tracekit and builds a separate project against it with find_package.
+  install:
+    name: Install + find_package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Tracekit
+        run: |
+          cmake -S . -B build -DTRACEKIT_BUILD_TESTS=OFF -DTRACEKIT_BUILD_EXAMPLES=OFF -DTRACEKIT_BUILD_BENCHMARKS=OFF
+          cmake --install build --prefix "${{ runner.temp }}/tracekit"
+
+      - name: Build consumer
+        run: |
+          cmake -S tests/package -B build-package -DCMAKE_PREFIX_PATH="${{ runner.temp }}/tracekit"
+          cmake --build build-package
+
+      - name: Run consumer
+        run: ./build-package/tracekit_package_test
