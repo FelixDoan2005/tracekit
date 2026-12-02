@@ -62,6 +62,8 @@ To run the tests (GoogleTest is downloaded automatically at configure time):
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
+Code is formatted with clang-format and checked with clang-tidy (see `.clang-format` and `.clang-tidy`); CI enforces both.
+
 To install:
 
 ```sh

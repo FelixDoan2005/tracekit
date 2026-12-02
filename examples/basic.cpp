@@ -1,9 +1,9 @@
 #include <tracekit/tracekit.hpp>
 
-#include <iostream>
+#include <cstdio>
 
 int main()
 {
-    std::cout << "Tracekit " << TRACEKIT_VERSION_MAJOR << '.' << TRACEKIT_VERSION_MINOR << '.'
-              << TRACEKIT_VERSION_PATCH << '\n';
+    std::printf("Tracekit %d.%d.%d\n", TRACEKIT_VERSION_MAJOR, TRACEKIT_VERSION_MINOR,
+                TRACEKIT_VERSION_PATCH);
 }

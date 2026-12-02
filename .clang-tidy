@@ -1,0 +1,20 @@
+---
+# Bug-finding and modernisation checks; style-only and noisy checks are disabled.
+Checks: >
+  -*,
+  bugprone-*,
+  concurrency-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -modernize-macro-to-enum,
+  -modernize-use-trailing-return-type,
+  -readability-identifier-length,
+  -readability-magic-numbers
+WarningsAsErrors: '*'
+# Analyse Tracekit's own headers, but not third-party ones such as GoogleTest.
+HeaderFilterRegex: '.*[/\\]include[/\\]tracekit[/\\].*'
+CheckOptions:
+  # GoogleTest's TEST/EXPECT macros expand into complex code we don't control.
+  readability-function-cognitive-complexity.IgnoreMacros: true
