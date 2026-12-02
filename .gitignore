@@ -1,0 +1,11 @@
+# Build output
+build/
+out/
+
+# CMake
+CMakeUserPresets.json
+
+# IDEs
+.vs/
+.vscode/
+.idea/
