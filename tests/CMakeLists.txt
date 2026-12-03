@@ -13,6 +13,7 @@ set(BUILD_GMOCK            OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(tracekit_tests
+    test_scope_timer.cpp
     test_version.cpp
 )
 target_link_libraries(tracekit_tests PRIVATE tracekit::tracekit GTest::gtest_main)
