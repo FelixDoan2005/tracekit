@@ -9,5 +9,16 @@ BreakBeforeBraces: Custom
 BraceWrapping:
   AfterFunction: true
 AllowShortFunctionsOnASingleLine: Inline
-IncludeBlocks: Preserve
+
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<tracekit/'
+    Priority: 1
+  - Regex: '^<gtest/'
+    Priority: 2
+  - Regex: '.*'
+    Priority: 3
+
 FixNamespaceComments: true
+ShortNamespaceLines: 0
