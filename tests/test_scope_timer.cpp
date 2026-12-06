@@ -1,5 +1,6 @@
 #include <tracekit/detail/clock.hpp>
 #include <tracekit/detail/event.hpp>
+#include <tracekit/detail/event_buffer.hpp>
 #include <tracekit/detail/scope_timer.hpp>
 
 #include <gtest/gtest.h>
@@ -10,6 +11,7 @@
 #include <type_traits>
 
 using tracekit::detail::Event;
+using tracekit::detail::global_buffer;
 using tracekit::detail::now_ns;
 using tracekit::detail::ScopeTimer;
 
@@ -21,18 +23,18 @@ static_assert(!std::is_move_assignable_v<ScopeTimer>);
 
 namespace {
 
-int time_and_maybe_return_early(Event& event, bool leave_early)
+int time_and_maybe_return_early(bool leave_early)
 {
-    const ScopeTimer timer{"early_return", event};
+    const ScopeTimer timer{"early_return"};
     if (leave_early) {
         return 1;
     }
     return 2;
 }
 
-void time_and_throw(Event& event)
+void time_and_throw()
 {
-    const ScopeTimer timer{"throws", event};
+    const ScopeTimer timer{"throws"};
     throw std::runtime_error{"leave the scope"};
 }
 
@@ -47,51 +49,60 @@ TEST(Clock, NeverGoesBackwards)
 
 TEST(ScopeTimer, RecordsNameAndOrderedTimestamps)
 {
-    Event event;
+    global_buffer().clear();
     {
-        const ScopeTimer timer{"scope", event};
+        const ScopeTimer timer{"scope"};
     }
-    EXPECT_STREQ(event.name, "scope");
-    EXPECT_LE(event.start_ns, event.end_ns);
+    const auto events = global_buffer().events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_STREQ(events[0].name, "scope");
+    EXPECT_LE(events[0].start_ns, events[0].end_ns);
 }
 
 TEST(ScopeTimer, MeasuresAtLeastTheElapsedTime)
 {
     using namespace std::chrono_literals;
-    Event event;
+    global_buffer().clear();
     {
-        const ScopeTimer timer{"sleep", event};
+        const ScopeTimer timer{"sleep"};
         std::this_thread::sleep_for(10ms);
     }
-    EXPECT_GE(event.end_ns - event.start_ns, 10'000'000);
+    const auto events = global_buffer().events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_GE(events[0].end_ns - events[0].start_ns, 10'000'000);
 }
 
 TEST(ScopeTimer, NestedScopeLiesWithinOuterScope)
 {
-    Event outer;
-    Event inner;
+    global_buffer().clear();
     {
-        const ScopeTimer outer_timer{"outer", outer};
+        const ScopeTimer outer_timer{"outer"};
         {
-            const ScopeTimer inner_timer{"inner", inner};
+            const ScopeTimer inner_timer{"inner"};
         }
     }
-    EXPECT_LE(outer.start_ns, inner.start_ns);
-    EXPECT_LE(inner.end_ns, outer.end_ns);
+    const auto events = global_buffer().events();
+    ASSERT_EQ(events.size(), 2U);
+    EXPECT_LE(events[1].start_ns, events[0].start_ns);
+    EXPECT_LE(events[0].end_ns, events[1].end_ns);
 }
 
 TEST(ScopeTimer, RecordsOnEarlyReturn)
 {
-    Event event;
-    EXPECT_EQ(time_and_maybe_return_early(event, true), 1);
-    EXPECT_STREQ(event.name, "early_return");
-    EXPECT_LE(event.start_ns, event.end_ns);
+    global_buffer().clear();
+    EXPECT_EQ(time_and_maybe_return_early(true), 1);
+    const auto events = global_buffer().events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_STREQ(events[0].name, "early_return");
+    EXPECT_LE(events[0].start_ns, events[0].end_ns);
 }
 
 TEST(ScopeTimer, RecordsWhenExceptionLeavesScope)
 {
-    Event event;
-    EXPECT_THROW(time_and_throw(event), std::runtime_error);
-    EXPECT_STREQ(event.name, "throws");
-    EXPECT_LE(event.start_ns, event.end_ns);
+    global_buffer().clear();
+    EXPECT_THROW(time_and_throw(), std::runtime_error);
+    const auto events = global_buffer().events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_STREQ(events[0].name, "throws");
+    EXPECT_LE(events[0].start_ns, events[0].end_ns);
 }
