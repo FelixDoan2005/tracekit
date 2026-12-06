@@ -18,7 +18,7 @@ configure:
 	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=$(CONFIG)
 
 build: configure
-	cmake --build $(BUILD_DIR) --config $(CONFIG)
+	cmake --build $(BUILD_DIR) --config $(CONFIG) --parallel
 
 test: build
 	ctest --test-dir $(BUILD_DIR) -C $(CONFIG) --output-on-failure
