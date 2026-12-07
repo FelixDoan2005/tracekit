@@ -64,11 +64,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # clang-format is pinned to match the version used locally, so formatting agrees.
+      # Both tools match the major version used locally, so CI and `make check` agree.
       - name: Install tools
         run: |
           pipx install clang-format==19.1.5
-          sudo apt-get update && sudo apt-get install -y clang-tidy-18
+          sudo apt-get update && sudo apt-get install -y clang-tidy-19
 
       - name: clang-format
         run: clang-format --dry-run --Werror $(git ls-files '*.hpp' '*.cpp')
@@ -76,7 +76,7 @@ jobs:
       - name: clang-tidy
         run: |
           cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          clang-tidy-18 -p build tests/*.cpp examples/*.cpp
+          clang-tidy-19 -p build tests/*.cpp examples/*.cpp
 
   # Installs Tracekit and builds a separate project against it with find_package.
   install:

@@ -23,6 +23,7 @@ constexpr std::size_t total_events = thread_count * events_per_thread;
 void record_from_many_threads(EventBuffer& buffer)
 {
     std::vector<std::thread> threads;
+    threads.reserve(thread_count);
     for (std::size_t i = 0; i < thread_count; ++i) {
         threads.emplace_back([&buffer] {
             for (std::size_t j = 0; j < events_per_thread; ++j) {

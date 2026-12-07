@@ -36,9 +36,7 @@ void render()
     }
 }
 
-} // namespace
-
-int main()
+int run()
 {
     for (int frame = 0; frame < 3; ++frame) {
         TRACEKIT_SCOPE("frame");
@@ -51,4 +49,18 @@ int main()
         return 1;
     }
     std::puts("Wrote trace.json");
+    return 0;
+}
+
+} // namespace
+
+int main()
+{
+    // The first timed scope allocates the buffer, which can throw.
+    try {
+        return run();
+    } catch (...) {
+        std::puts("Tracing failed");
+        return 1;
+    }
 }
