@@ -12,6 +12,8 @@ For example, here is a pretend game drawing three frames, where each frame updat
 
 ## Using it
 
+Timing something takes one line. `TRACEKIT_FUNCTION` and `TRACEKIT_SCOPE` are macros that create the timer for you, and it stops by itself at the end of the block.
+
 ```cpp
 #include <tracekit/tracekit.hpp>
 
@@ -42,11 +44,15 @@ With more than one thread, you can see what ran at the same time. Here the examp
 
 ### Turning it off
 
-Define `TRACEKIT_DISABLED` and both macros expand to nothing, so you can leave them in your code:
+Define `TRACEKIT_DISABLED` and both macros expand to nothing, so you can leave them in your code. To turn it off for your whole program, add the last line below to your `CMakeLists.txt`, after the program is created:
 
 ```cmake
-target_compile_definitions(my_app PRIVATE TRACEKIT_DISABLED)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE tracekit::tracekit)
+target_compile_definitions(my_app PRIVATE TRACEKIT_DISABLED)  # turns Tracekit off
 ```
+
+Remove that line to turn it back on.
 
 ## Adding it to your project
 
