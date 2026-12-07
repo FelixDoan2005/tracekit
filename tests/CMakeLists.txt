@@ -10,7 +10,16 @@ FetchContent_Declare(googletest
 set(gtest_force_shared_crt ON  CACHE BOOL "" FORCE) # MSVC: match the tests' runtime library
 set(INSTALL_GTEST          OFF CACHE BOOL "" FORCE) # never install GoogleTest with Tracekit
 set(BUILD_GMOCK            OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(googletest)
+# nlohmann/json checks that exported traces are valid JSON. Tests only: Tracekit itself never
+# parses JSON, so users never download it.
+FetchContent_Declare(nlohmann_json
+    URL      https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+set(JSON_Install OFF CACHE BOOL "" FORCE) # never install it with Tracekit
+
+FetchContent_MakeAvailable(googletest nlohmann_json)
 
 add_executable(tracekit_tests
     test_disabled.cpp
@@ -21,7 +30,8 @@ add_executable(tracekit_tests
     test_trace_export.cpp
     test_version.cpp
 )
-target_link_libraries(tracekit_tests PRIVATE tracekit::tracekit GTest::gtest_main)
+target_link_libraries(tracekit_tests PRIVATE
+    tracekit::tracekit GTest::gtest_main nlohmann_json::nlohmann_json)
 
 target_compile_definitions(tracekit_tests PRIVATE
     TRACEKIT_EXPECTED_VERSION_MAJOR=${tracekit_VERSION_MAJOR}
