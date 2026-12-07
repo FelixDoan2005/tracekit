@@ -38,7 +38,7 @@ inline void write_event(std::ostream& out, const Event& event)
     write_microseconds(out, event.start_ns);
     out << R"(,"dur":)";
     write_microseconds(out, event.end_ns - event.start_ns);
-    out << R"(,"pid":1,"tid":1})";
+    out << R"(,"pid":1,"tid":)" << event.thread_id << '}';
 }
 
 } // namespace detail

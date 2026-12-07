@@ -12,6 +12,7 @@ struct Event {
     const char* name = nullptr;
     std::int64_t start_ns = 0;
     std::int64_t end_ns = 0;
+    std::uint32_t thread_id = 1;
 };
 
 // Events are copied into buffers on every recorded scope, so they must stay
