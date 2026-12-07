@@ -3,7 +3,7 @@ build/
 out/
 
 # Traces written by the examples
-trace.json
+trace*.json
 
 # CMake
 CMakeUserPresets.json
