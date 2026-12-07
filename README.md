@@ -2,29 +2,49 @@
 
 [![CI](https://github.com/FelixDoan2005/tracekit/actions/workflows/ci.yml/badge.svg)](https://github.com/FelixDoan2005/tracekit/actions/workflows/ci.yml)
 
-A lightweight, header-only C++20 instrumentation profiler with no runtime dependencies.
+A small C++20 profiler. You mark the parts of your code you care about, and Tracekit shows you on a timeline how long each one took.
 
-Tracekit records timed scopes in your code and exports them as Chrome Trace JSON, which you can inspect in [Perfetto](https://ui.perfetto.dev).
+It's header-only and uses nothing outside the standard library.
 
-> **Status:** early development. The project structure is in place; profiling functionality is not implemented yet.
+![A trace of the example program in Perfetto, showing frames with nested physics and rendering work](docs/trace.png)
 
-## Requirements
+## Using it
 
-- A C++20 compiler (GCC, Clang or MSVC)
-- CMake 3.21 or newer
+```cpp
+#include <tracekit/tracekit.hpp>
 
-## Integration
+void render()
+{
+    TRACEKIT_FUNCTION();            // times the whole function
 
-Tracekit is a single CMake `INTERFACE` target, `tracekit::tracekit`. Use whichever of these suits your project.
+    {
+        TRACEKIT_SCOPE("shadows");  // times just this block
+        // ...
+    }
+}
 
-**`add_subdirectory`** (vendored copy or git submodule):
-
-```cmake
-add_subdirectory(external/tracekit)
-target_link_libraries(my_app PRIVATE tracekit::tracekit)
+int main()
+{
+    render();
+    tracekit::save_trace("trace.json");
+}
 ```
 
-**`FetchContent`:**
+Run your program, then open `trace.json` at [ui.perfetto.dev](https://ui.perfetto.dev). Nested scopes appear under each other, and each thread gets its own row.
+
+`save_trace` returns `false` if the file couldn't be written.
+
+### Turning it off
+
+Define `TRACEKIT_DISABLED` and both macros expand to nothing, so you can leave them in your code:
+
+```cmake
+target_compile_definitions(my_app PRIVATE TRACEKIT_DISABLED)
+```
+
+## Adding it to your project
+
+You need a C++20 compiler (GCC, Clang or MSVC) and CMake 3.21 or newer. The easiest way is `FetchContent`:
 
 ```cmake
 include(FetchContent)
@@ -36,50 +56,64 @@ FetchContent_MakeAvailable(tracekit)
 target_link_libraries(my_app PRIVATE tracekit::tracekit)
 ```
 
-**`find_package`** (after installing Tracekit):
+`add_subdirectory` and `find_package(tracekit REQUIRED)` (after `cmake --install`) work too.
 
-```cmake
-find_package(tracekit REQUIRED)
-target_link_libraries(my_app PRIVATE tracekit::tracekit)
+## What it costs
+
+A profiler that slows your program down too much gives you misleading results, so I measured it. This is the cost of one `TRACEKIT_SCOPE`:
+
+| Threads | One shared buffer | One buffer per thread (now) |
+|---------|-------------------|-----------------------------|
+| 1       | ~47 ns            | ~50 ns                      |
+| 2       | ~120 ns           | ~50-70 ns                   |
+| 4       | ~400 ns           | ~75 ns                      |
+| 8       | ~1,165 ns         | ~90-115 ns                  |
+
+On one thread, about 30 ns of that is just reading the clock twice.
+
+The first version had every thread record into one buffer behind a mutex. That was correct, but threads spent most of their time queueing for the lock. Giving each thread its own buffer made it 10 to 13 times faster on 8 threads.
+
+The lock does matter, though. With it removed from the shared version, 8 threads recording at once lost roughly two thirds of their events.
+
+Measured on Windows 11 with MSVC, Release build, median of 9 runs. Your numbers will differ. To get them:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target tracekit_benchmark
 ```
 
-Then include the header:
+Then run `tracekit_benchmark` from `build/benchmarks` (or `build/benchmarks/Release` with Visual Studio).
 
-```cpp
-#include <tracekit/tracekit.hpp>
-```
+## How it works
 
-## Building
+- A macro creates a small timer object. It notes the time when created and records the result when it goes out of scope, so early returns and exceptions are covered.
+- Each thread writes to its own fixed-size buffer, allocated on its first timed scope.
+- Nesting isn't tracked while your program runs. Perfetto works it out from the timestamps.
+- Saving combines all the buffers and writes them as Chrome Trace JSON.
+
+## Limitations
+
+- Each thread holds 262,144 events (about 8 MiB). After that, new events are dropped, and there's no public way to ask how many.
+- There's no public way to clear the buffers and start a new capture while the program is running.
+- Scope names are stored as pointers, not copied. Use string literals.
+- A thread's first timed scope is slower, because it allocates the buffer.
+- Very short, very frequent functions are poor things to time: the timer can cost more than the function.
+
+## Working on Tracekit
 
 ```sh
 cmake -S . -B build
 cmake --build build
-```
-
-To run the tests (GoogleTest is downloaded automatically at configure time):
-
-```sh
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-Code is formatted with clang-format and checked with clang-tidy (see `.clang-format` and `.clang-tidy`); CI enforces both.
+GoogleTest is downloaded automatically. `make check` runs formatting, tests and lint in one go.
 
-To install:
+CI builds and tests with GCC, Clang, MSVC and AppleClang, runs the tests under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer, checks formatting and lint, and checks that an installed copy can be used from another project.
 
-```sh
-cmake --install build --prefix <install-dir>
-```
+## About this project
 
-### Options
-
-| Option                      | Default        | Description              |
-|-----------------------------|----------------|--------------------------|
-| `TRACEKIT_BUILD_TESTS`      | top-level only | Build the tests          |
-| `TRACEKIT_BUILD_BENCHMARKS` | top-level only | Build the benchmarks     |
-| `TRACEKIT_BUILD_EXAMPLES`   | top-level only | Build the examples       |
-| `TRACEKIT_INSTALL`          | top-level only | Generate install rules   |
-
-"Top-level only" means the option is on when Tracekit is built on its own and off when it is pulled into another project, so consumers do not build Tracekit's tests or examples.
+I built Tracekit to practise C++, and because I like efficiency: finding bottlenecks and fixing them. I plan to use it in future C++ projects where speed matters.
 
 ## Licence
 
