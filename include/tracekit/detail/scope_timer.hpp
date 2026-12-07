@@ -12,7 +12,7 @@ namespace tracekit::detail {
 // exit, return, break or exception.
 class ScopeTimer {
   public:
-    // The completed event is recorded into the global buffer on destruction.
+    // The completed event is recorded into this thread's buffer on destruction.
     // The buffer is fetched here, not in the destructor: its first use allocates
     // and may throw, which a destructor must not do.
     // [[nodiscard]] warns on `ScopeTimer{"x"};`, an unnamed temporary that
@@ -36,7 +36,7 @@ class ScopeTimer {
     ScopeTimer& operator=(ScopeTimer&&) = delete;
 
   private:
-    EventBuffer& buffer_ = global_buffer();
+    EventBuffer& buffer_ = this_thread_buffer();
     Event event_;
 };
 

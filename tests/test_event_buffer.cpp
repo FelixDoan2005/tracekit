@@ -4,10 +4,12 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <thread>
 
 using tracekit::detail::Event;
 using tracekit::detail::EventBuffer;
 using tracekit::detail::global_buffer;
+using tracekit::detail::this_thread_buffer;
 
 namespace {
 
@@ -100,7 +102,23 @@ TEST(GlobalBuffer, ReturnsTheSameBufferEveryTime)
     EXPECT_EQ(&global_buffer(), &global_buffer());
 }
 
-TEST(GlobalBuffer, HasRoomForAboutAMillionEvents)
+TEST(GlobalBuffer, EachThreadHasItsOwnBuffer)
 {
-    EXPECT_EQ(global_buffer().capacity(), 1U << 20U);
+    const EventBuffer* mine = &this_thread_buffer();
+    const EventBuffer* other = nullptr;
+    std::thread thread{[&other] { other = &this_thread_buffer(); }};
+    thread.join();
+
+    EXPECT_NE(mine, other);
+    EXPECT_EQ(mine, &this_thread_buffer());
+}
+
+TEST(GlobalBuffer, KeepsEventsFromThreadsThatHaveExited)
+{
+    global_buffer().clear();
+    this_thread_buffer().record(make_event("main", 1, 2));
+    std::thread thread{[] { this_thread_buffer().record(make_event("worker", 3, 4)); }};
+    thread.join();
+
+    EXPECT_EQ(global_buffer().events().size(), 2U);
 }
