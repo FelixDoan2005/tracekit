@@ -1,6 +1,7 @@
 #pragma once
 
 #include <tracekit/instrumentation.hpp>
+#include <tracekit/trace_export.hpp>
 
 // Tracekit: a lightweight, header-only C++20 instrumentation profiler.
 // This is the single public header; include <tracekit/tracekit.hpp>.

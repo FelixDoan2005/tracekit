@@ -17,6 +17,7 @@ add_executable(tracekit_tests
     test_event_buffer.cpp
     test_instrumentation.cpp
     test_scope_timer.cpp
+    test_trace_export.cpp
     test_version.cpp
 )
 target_link_libraries(tracekit_tests PRIVATE tracekit::tracekit GTest::gtest_main)
