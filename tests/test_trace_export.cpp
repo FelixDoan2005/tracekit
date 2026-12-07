@@ -150,7 +150,7 @@ TEST(TraceExport, NegativeTimestamps)
 {
     const auto trace = export_one(Event{.name = "n", .start_ns = -1, .end_ns = 0});
     EXPECT_NE(trace.find(R"("ts":-0.001,"dur":0.001)"), std::string::npos) << trace;
-    EXPECT_NO_THROW(static_cast<void>(nlohmann::json::parse(trace)));
+    EXPECT_TRUE(nlohmann::json::accept(trace));
 }
 
 TEST(TraceExport, TimestampsAtIntegerLimits)
@@ -165,7 +165,7 @@ TEST(TraceExport, TimestampsAtIntegerLimits)
     EXPECT_NE(latest.find(R"("ts":9223372036854775.807,"dur":0.000)"), std::string::npos) << latest;
 
     for (const auto& trace : {widest, latest}) {
-        EXPECT_NO_THROW(static_cast<void>(nlohmann::json::parse(trace)));
+        EXPECT_TRUE(nlohmann::json::accept(trace)) << trace;
     }
 }
 
