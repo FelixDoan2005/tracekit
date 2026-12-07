@@ -34,6 +34,10 @@ Run your program, then open `trace.json` at [ui.perfetto.dev](https://ui.perfett
 
 `save_trace` returns `false` if the file couldn't be written.
 
+With more than one thread, you can see what ran at the same time. Here the example's frames run alongside seven other threads, including audio, asset loading and AI:
+
+![A trace with eight threads: game frames on the first and background jobs on the other seven](docs/trace-8threads.png)
+
 ### Turning it off
 
 Define `TRACEKIT_DISABLED` and both macros expand to nothing, so you can leave them in your code:
