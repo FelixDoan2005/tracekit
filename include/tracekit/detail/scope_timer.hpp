@@ -3,6 +3,7 @@
 #include <tracekit/detail/clock.hpp>
 #include <tracekit/detail/event.hpp>
 #include <tracekit/detail/event_buffer.hpp>
+#include <tracekit/detail/thread_id.hpp>
 
 namespace tracekit::detail {
 
@@ -18,7 +19,7 @@ class ScopeTimer {
     // would be destroyed immediately and time nothing.
     // end_ns stays 0 until the destructor fills it in.
     [[nodiscard]] ScopeTimer(const char* name)
-        : event_{.name = name, .start_ns = now_ns(), .end_ns = 0}
+        : event_{.name = name, .start_ns = now_ns(), .end_ns = 0, .thread_id = current_thread_id()}
     {
     }
 
