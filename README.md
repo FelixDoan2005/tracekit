@@ -6,6 +6,8 @@ A small C++20 profiler. You mark the parts of your code you care about, and Trac
 
 It's header-only and uses nothing outside the standard library.
 
+For example, here is a pretend game drawing three frames, where each frame updates the physics and then renders the scene:
+
 ![A trace of the example program in Perfetto, showing frames with nested physics and rendering work](docs/trace.png)
 
 ## Using it
