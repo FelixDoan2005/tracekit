@@ -56,15 +56,22 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count)
 {
     global_buffer().clear();
 
-    // Threads wait for the signal, so that starting them is not measured.
+    // Threads wait for the signal, so that starting them and allocating their
+    // buffers is not measured.
     std::atomic<bool> start{false};
+    std::atomic<std::size_t> ready{0};
     std::vector<std::thread> threads;
     for (std::size_t i = 0; i < thread_count; ++i) {
-        threads.emplace_back([&start, work, thread_count] {
+        threads.emplace_back([&start, &ready, work, thread_count] {
+            static_cast<void>(tracekit::detail::this_thread_buffer());
+            ++ready;
             while (!start) {
             }
             work(total_iterations / thread_count);
         });
+    }
+
+    while (ready < thread_count) {
     }
 
     const auto begin = now_ns();
