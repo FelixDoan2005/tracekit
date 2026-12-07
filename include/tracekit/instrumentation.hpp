@@ -10,3 +10,5 @@
     {                                                                                              \
         name                                                                                       \
     }
+
+#define TRACEKIT_FUNCTION() TRACEKIT_SCOPE(__func__)
