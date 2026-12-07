@@ -22,12 +22,14 @@ build: configure
 
 test: build
 	ctest --test-dir $(BUILD_DIR) -C $(CONFIG) --output-on-failure
+	@echo Tests passed.
 
 format:
 	$(CLANG_FORMAT) -style=file -i $(SOURCES)
 
 format-check:
 	$(CLANG_FORMAT) -style=file --dry-run --Werror $(SOURCES)
+	@echo Format check passed.
 
 # The Visual Studio generator can't write compile_commands.json, which clang-tidy needs to
 # know the include paths and C++ standard. Ninja can, so lint gets its own build folder.
@@ -36,6 +38,7 @@ configure-lint:
 
 lint: configure-lint
 	$(CLANG_TIDY) -p $(LINT_DIR) $(LINT_SOURCES)
+	@echo Lint passed.
 
 lint-fix: configure-lint
 	$(CLANG_TIDY) -p $(LINT_DIR) --fix $(LINT_SOURCES)
@@ -45,6 +48,7 @@ check:
 	$(MAKE) format-check
 	$(MAKE) test
 	$(MAKE) lint
+	@echo All checks passed.
 
 clean:
 	cmake -E rm -rf $(BUILD_DIR)
