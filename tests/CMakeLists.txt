@@ -13,7 +13,9 @@ set(BUILD_GMOCK            OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(tracekit_tests
+    test_disabled.cpp
     test_event_buffer.cpp
+    test_instrumentation.cpp
     test_scope_timer.cpp
     test_version.cpp
 )
