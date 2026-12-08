@@ -10,7 +10,7 @@ SOURCES := $(shell git ls-files --cached --others --exclude-standard "*.hpp" "*.
 # Same files CI lints. tests/package is a separate CMake project, so it has no compile commands here.
 LINT_SOURCES := $(wildcard tests/*.cpp examples/*.cpp)
 
-.PHONY: all configure configure-lint build test format format-check lint lint-fix check clean
+.PHONY: all configure configure-lint build test format format-check lint lint-fix check mca clean
 
 all: test
 
@@ -49,6 +49,10 @@ check:
 	$(MAKE) test
 	$(MAKE) lint
 	@echo All checks passed.
+
+# llvm-mca reports for the hot paths. Needs clang-cl and llvm-mca.
+mca:
+	cmake -P tools/mca/run_mca.cmake
 
 clean:
 	cmake -E rm -rf $(BUILD_DIR)
