@@ -19,7 +19,8 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 inline const std::atomic<std::uint64_t> unchanging_epoch{0};
 
 // Only one thread may record into a buffer. Others may read it.
-class EventBuffer {
+// Each buffer starts its own 64-byte cache line, so two threads never write to the same line.
+class alignas(64) EventBuffer {
   public:
     explicit EventBuffer(std::size_t capacity,
                          const std::atomic<std::uint64_t>& current_epoch = unchanging_epoch)
