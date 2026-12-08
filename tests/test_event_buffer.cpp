@@ -1,5 +1,6 @@
 #include <tracekit/detail/event.hpp>
 #include <tracekit/detail/event_buffer.hpp>
+#include <tracekit/detail/scope_timer.hpp>
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 using tracekit::detail::Event;
 using tracekit::detail::EventBuffer;
 using tracekit::detail::global_buffer;
+using tracekit::detail::ScopeTimer;
 using tracekit::detail::this_thread_buffer;
 
 namespace {
@@ -121,4 +123,42 @@ TEST(GlobalBuffer, KeepsEventsFromThreadsThatHaveExited)
     thread.join();
 
     EXPECT_EQ(global_buffer().events().size(), 2U);
+}
+
+TEST(GlobalBuffer, ShrinksABufferWhenItsThreadExits)
+{
+    global_buffer().clear();
+    const EventBuffer* buffer = nullptr;
+    std::thread thread{[&buffer] {
+        for (int i = 0; i < 3; ++i) {
+            this_thread_buffer().record(make_event("worker", i, i + 1));
+        }
+        buffer = &this_thread_buffer();
+    }};
+    thread.join();
+
+    EXPECT_EQ(buffer->capacity(), 3U);
+    EXPECT_EQ(global_buffer().events().size(), 3U);
+}
+
+TEST(GlobalBuffer, CountsAScopeThatEndsAfterTheThreadBufferIsGone)
+{
+    // Opens a scope while being destroyed.
+    struct LateScope {
+        // Nothing can throw here, because a late scope never creates a buffer.
+        // NOLINTNEXTLINE(bugprone-exception-escape)
+        ~LateScope() { const ScopeTimer timer{"late"}; }
+    };
+
+    global_buffer().clear();
+    std::thread thread{[] {
+        // Created before the thread's buffer, so it is destroyed after it.
+        thread_local const LateScope late;
+        static_cast<void>(&late);
+        const ScopeTimer timer{"normal"};
+    }};
+    thread.join();
+
+    EXPECT_EQ(global_buffer().events().size(), 1U);
+    EXPECT_EQ(global_buffer().dropped(), 1U);
 }

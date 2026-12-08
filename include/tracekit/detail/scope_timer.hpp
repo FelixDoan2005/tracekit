@@ -26,7 +26,11 @@ class ScopeTimer {
     ~ScopeTimer()
     {
         event_.end_ns = now_ns();
-        buffer_.record(event_);
+        if (buffer_ != nullptr) {
+            buffer_->record(event_);
+        } else {
+            global_buffer().count_late();
+        }
     }
 
     // A copy or move would leave two objects timing one scope and record it twice.
@@ -36,7 +40,7 @@ class ScopeTimer {
     ScopeTimer& operator=(ScopeTimer&&) = delete;
 
   private:
-    EventBuffer& buffer_ = this_thread_buffer();
+    EventBuffer* const buffer_ = this_thread_buffer_if_alive();
     Event event_;
 };
 

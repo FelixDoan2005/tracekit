@@ -1,16 +1,10 @@
-# Performance analysis: baseline
+# Performance analysis
 
-This is the cost of Tracekit's recording path before any optimisation.
-Later changes are compared against these figures.
+The cost of Tracekit's recording path, and what each optimisation changed.
 
 ## How it was measured
 
-| | |
-|---|---|
-| Processor | Intel i5-1335U (2 performance cores, 8 efficiency cores) |
-| System | Windows 11 |
-| Compiler | clang-cl 19.1.5, Release (`/O2 /Ob2 /DNDEBUG`), MSVC standard library |
-| Conditions | Plugged in, other applications closed, threads pinned |
+Intel i5-1335U, Windows 11, clang-cl 19.1.5 Release, plugged in, other applications closed.
 
 ```powershell
 cmake -S . -B build/clang -G Ninja -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DTRACEKIT_BUILD_TESTS=OFF
@@ -18,70 +12,51 @@ cmake --build build/clang --target tracekit_benchmark
 .\build\clang\benchmarks\tracekit_benchmark.exe --pin
 ```
 
-Each run shares 262,144 iterations between the threads, repeats each test 9 times and reports the median.
-The program was run 5 times, and the table gives the median of those 5 results.
+Each test runs 9 times and reports the median. The tables give the median of 5 such runs.
 
 `--pin` places one thread on each physical core, performance cores first.
-Its CPU numbers suit the i5-1335U only, so leave it out on other machines.
+Its CPU numbers suit the i5-1335U only, so leave it out on other machines. (Later implementation is to check each computers CPU and pin it accordingly)
+
+"Before" is commit `1671db8`, timed with the same benchmark.
 
 ## Results
 
 Nanoseconds per iteration, as seen by one thread.
 
-| Test | 1 thread | 2 threads | 4 threads | 8 threads |
+| Test | Threads | Before | After | Faster by |
 |---|---|---|---|---|
-| Empty loop | 0.5 | 1.5 | 2.9 | 10.1 |
-| Record one event | 14.8 | 16.5 | 27.0 | 64.6 |
-| Two clock reads | 29.3 | 32.2 | 49.7 | 62.0 |
-| Whole scope | 47.2 | 51.2 | 93.2 | 116.6 |
+| Empty loop | 1 / 8 | 0.1 / 0.2 | 0.1 / 0.2 | N/A |
+| Two clock reads | 1 / 8 | 30.7 / 62.7 | 30.6 / 58.7 | N/A |
+| Record one event | 1 | 15.0 | 2.2 | 6.8× |
+| | 2 | 15.4 | 2.9 | 5.3× |
+| | 4 | 27.0 | 5.0 | 5.4× |
+| | 8 | 51.8 | 7.3 | 7.1× |
+| Whole scope | 1 | 49.6 | 37.9 | 1.3× |
+| | 2 | 55.1 | 38.1 | 1.4× |
+| | 4 | 93.8 | 57.6 | 1.6× |
+| | 8 | 120.0 | 66.6 | 1.8× |
 
-The figures include the loop itself, shown in the first row.
+The empty loop and clock reads don't record, so they show the comparison is fair.
+A scope gains less because its two clock reads are unchanged.
 
-The 1 and 2 thread results were stable between runs.
-For example, recording on 1 thread ranged from 14.5 to 14.8 ns.
-The 4 and 8 thread results varied more, with recording on 8 threads ranging from 38.2 to 69.1 ns.
-Those runs also use efficiency cores, so the rise is not due to Tracekit alone.
+## Why it is faster
 
-On 1 thread, the two clock reads are the largest part of a scope.
+Recording no longer takes a lock.
+Before, it called `_Mtx_lock` and `_Mtx_unlock`. Now its x64 assembly has no calls and no `lock` prefix.
+Two `static_assert`s check that the atomics are always lock-free.
 
-## Generated assembly
-
-[tools/mca/kernels.cpp](../tools/mca/kernels.cpp) wraps each hot path in its own function, so it can be found in the assembly.
-
-**Recording an event** locks the mutex, checks for room, copies 32 bytes, increments a counter and unlocks.
-Locking and unlocking are calls into the standard library (`_Mtx_lock`, `_Mtx_unlock`).
-Both calls are present in all three builds checked:
-
-| Compiler | Target | Copy of the event |
-|---|---|---|
-| clang-cl 19.1.5 | x64 | Four `movups` |
-| MSVC 14.44 | x64 | Four `movups` |
-| clang-cl 19.1.5 | ARM64 | One `ldp` and one `stp` |
-
-**Reading the clock** calls `_Query_perf_frequency` and `_Query_perf_counter`, then converts the result to nanoseconds.
-The counter on this machine runs at 10 MHz, so the clock moves in steps of 100 ns.
-
-**A whole scope**, with clang-cl on x64, calls the timer's constructor and destructor.
-Neither was inlined into the wrapper.
+Each thread's buffer is also aligned to 64 bytes, so threads never write to the same cache line.
+On 8 threads this took a scope from 77.7 to 61.0 ns, with no change on 1 or 2 threads.
+This fits false sharing, but hasn't been confirmed with hardware counters.
 
 ## llvm-mca
 
-llvm-mca estimates how a processor would execute a block of instructions, without running it.
-
-```powershell
-make mca
-```
-
-This needs `clang-cl` and `llvm-mca` on `PATH`.
-Reports are written to `build/mca/`, modelling a Raptor Lake performance core.
-
-It was of little use on the current code.
-All three paths contain calls, which llvm-mca cannot see into, so their cycle counts are not real costs.
-It also reads a block from top to bottom, so it can count instructions that a branch would skip.
+`make mca` writes reports to `build/mca/` (needs `clang-cl` and `llvm-mca` on `PATH`).
+Recording now has no calls, so llvm-mca can estimate it: about 5.2 cycles per event.
+The clock and scope paths still contain calls, so their reports are not real costs.
 
 ## Limits
 
-- The cost of the mutex has not been measured on its own. The assembly suggests it is a large part of recording, but that is not yet shown.
-- Timings are for one laptop and one compiler. MSVC and ARM64 were compared by assembly only, not timed.
-- Only the time per thread is reported, not total throughput, and only up to 8 threads.
-- Cache behaviour was not measured.
+- One laptop and one compiler. 4 and 8 threads include efficiency cores.
+- Only time per thread is reported, up to 8 threads.
+- Cache behaviour and memory use were not measured.
