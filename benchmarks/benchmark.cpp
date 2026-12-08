@@ -108,9 +108,10 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count,
     // buffers is not measured.
     std::atomic<bool> start{false};
     std::atomic<std::size_t> ready{0};
+    std::atomic<std::size_t> finished{0};
     std::vector<std::thread> threads;
     for (std::size_t i = 0; i < thread_count; ++i) {
-        threads.emplace_back([&start, &ready, work, thread_count, i] {
+        threads.emplace_back([&start, &ready, &finished, work, thread_count, i] {
             if (pin_threads) {
                 pin_this_thread(i);
             }
@@ -120,6 +121,7 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count,
                 // Wait here for the start signal.
             }
             work(total_iterations / thread_count);
+            ++finished;
         });
     }
 
@@ -129,10 +131,14 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count,
 
     const auto begin = now_ns();
     start = true;
+    // The timer stops when the work is done, so thread exit is not measured.
+    while (finished < thread_count) {
+        // Wait here until every thread has finished its work.
+    }
+    const auto elapsed = static_cast<double>(now_ns() - begin);
     for (std::thread& thread : threads) {
         thread.join();
     }
-    const auto elapsed = static_cast<double>(now_ns() - begin);
 
     // Check the work really happened, after the timer has stopped.
     const std::size_t expected =
