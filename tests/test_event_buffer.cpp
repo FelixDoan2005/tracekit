@@ -122,3 +122,19 @@ TEST(GlobalBuffer, KeepsEventsFromThreadsThatHaveExited)
 
     EXPECT_EQ(global_buffer().events().size(), 2U);
 }
+
+TEST(GlobalBuffer, ShrinksABufferWhenItsThreadExits)
+{
+    global_buffer().clear();
+    const EventBuffer* buffer = nullptr;
+    std::thread thread{[&buffer] {
+        for (int i = 0; i < 3; ++i) {
+            this_thread_buffer().record(make_event("worker", i, i + 1));
+        }
+        buffer = &this_thread_buffer();
+    }};
+    thread.join();
+
+    EXPECT_EQ(buffer->capacity(), 3U);
+    EXPECT_EQ(global_buffer().events().size(), 3U);
+}

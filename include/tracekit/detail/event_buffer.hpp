@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <span>
 #include <vector>
 
@@ -48,6 +49,17 @@ class EventBuffer {
     {
         recorded_.store(0, std::memory_order_relaxed);
         dropped_.store(0, std::memory_order_relaxed);
+    }
+
+    // Keeps the recorded events and frees the empty space.
+    // Only the recording thread may call this, with the registry locked.
+    void shrink()
+    {
+        // Events from before a clear are not worth keeping.
+        const std::size_t count = is_current() ? recorded_.load(std::memory_order_relaxed) : 0;
+        const auto end = events_.begin() + static_cast<std::ptrdiff_t>(count);
+        events_ = std::vector<Event>(events_.begin(), end);
+        recorded_.store(count, std::memory_order_relaxed);
     }
 
     // False if clear was called after the last record.
@@ -94,6 +106,18 @@ class BufferRegistry {
         const std::lock_guard lock{mutex_};
         buffers_.push_back(std::make_shared<EventBuffer>(default_capacity, epoch_));
         return buffers_.back();
+    }
+
+    // Called by a thread as it exits.
+    void on_thread_exit(EventBuffer& buffer) noexcept
+    {
+        try {
+            const std::lock_guard lock{mutex_};
+            buffer.shrink();
+        } catch (const std::bad_alloc&) {
+            // No memory for the small copy, so the full buffer is kept.
+            return;
+        }
     }
 
     // A copy of every thread's events, one thread after another.
@@ -146,12 +170,25 @@ class BufferRegistry {
     return registry;
 }
 
+// Shrinks the buffer when its thread exits.
+struct ThreadBuffer {
+    std::shared_ptr<EventBuffer> buffer = global_buffer().add();
+
+    ThreadBuffer() = default;
+    ~ThreadBuffer() { global_buffer().on_thread_exit(*buffer); }
+
+    ThreadBuffer(const ThreadBuffer&) = delete;
+    ThreadBuffer& operator=(const ThreadBuffer&) = delete;
+    ThreadBuffer(ThreadBuffer&&) = delete;
+    ThreadBuffer& operator=(ThreadBuffer&&) = delete;
+};
+
 // The calling thread's own buffer, created on first use. Threads never share
 // one, so recording into it never has to wait for another thread.
 [[nodiscard]] inline EventBuffer& this_thread_buffer()
 {
-    thread_local const std::shared_ptr<EventBuffer> buffer = global_buffer().add();
-    return *buffer;
+    thread_local const ThreadBuffer mine;
+    return *mine.buffer;
 }
 
 } // namespace tracekit::detail
