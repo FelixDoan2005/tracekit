@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <thread>
@@ -34,6 +35,76 @@ void record_from_many_threads(std::size_t events_per_thread)
     }
     for (std::thread& thread : threads) {
         thread.join();
+    }
+}
+
+constexpr std::uint32_t writer_count = 3;
+
+// Records numbered events on several threads until it is destroyed.
+class Writers {
+  public:
+    Writers()
+    {
+        threads_.reserve(writer_count);
+        for (std::uint32_t writer = 0; writer < writer_count; ++writer) {
+            threads_.emplace_back([this, writer] { write(writer); });
+        }
+        while (started_ < writer_count) {
+            // Wait here until every writer has recorded something.
+        }
+    }
+
+    ~Writers()
+    {
+        stop_ = true;
+        for (std::thread& thread : threads_) {
+            thread.join();
+        }
+    }
+
+    Writers(const Writers&) = delete;
+    Writers& operator=(const Writers&) = delete;
+    Writers(Writers&&) = delete;
+    Writers& operator=(Writers&&) = delete;
+
+  private:
+    // The end time is always the number plus 1, so a half-written event shows up.
+    void write(std::uint32_t writer)
+    {
+        for (std::int64_t number = 0; !stop_; ++number) {
+            this_thread_buffer().record(
+                Event{.name = "n", .start_ns = number, .end_ns = number + 1, .thread_id = writer});
+            if (number == 0) {
+                ++started_;
+            }
+        }
+    }
+
+    std::atomic<bool> stop_{false};
+    std::atomic<std::uint32_t> started_{0};
+    std::vector<std::thread> threads_;
+};
+
+// What the exports contained.
+struct Totals {
+    std::size_t checked = 0;
+    std::size_t torn = 0;
+    std::size_t out_of_order = 0;
+};
+
+// Exports once and checks every event.
+void check(Totals& totals)
+{
+    const auto events = global_buffer().events();
+    totals.checked += events.size();
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        if (events[i].end_ns != events[i].start_ns + 1) {
+            ++totals.torn;
+        }
+        if (i > 0 && events[i].thread_id == events[i - 1].thread_id &&
+            events[i].start_ns != events[i - 1].start_ns + 1) {
+            ++totals.out_of_order;
+        }
     }
 }
 
@@ -67,53 +138,50 @@ TEST(ThreadSafety, EveryEventIsStoredOrCountedAsDropped)
     EXPECT_EQ(global_buffer().dropped(), thread_count * extra);
 }
 
-// Each writer numbers its events, so a torn, stale or missing event shows up as a bad number.
-TEST(ThreadSafety, ExportAndClearWhileRecording)
+// Export and clear take turns on one thread while others record.
+TEST(ThreadSafety, ExportThenClearWhileRecording)
 {
-    constexpr std::uint32_t writer_count = 3;
-    constexpr int rounds = 50;
+    global_buffer().clear();
+    Totals totals;
+    {
+        const Writers writers;
+        for (int round = 0; round < 50; ++round) {
+            check(totals);
+            static_cast<void>(global_buffer().dropped());
+            global_buffer().clear();
+        }
+    }
+    EXPECT_GT(totals.checked, 0U);
+    EXPECT_EQ(totals.torn, 0U);
+    EXPECT_EQ(totals.out_of_order, 0U);
+}
+
+// Clear runs on its own thread, so it can arrive while an export is reading.
+TEST(ThreadSafety, ConcurrentExportAndClearWhileRecording)
+{
+    constexpr std::size_t enough_events = 1'000'000;
+    constexpr int enough_clears = 50;
 
     global_buffer().clear();
-    std::atomic<bool> stop{false};
-    std::atomic<std::uint32_t> started{0};
-    std::vector<std::thread> writers;
-    writers.reserve(writer_count);
-    for (std::uint32_t writer = 0; writer < writer_count; ++writer) {
-        writers.emplace_back([&stop, &started, writer] {
-            std::int64_t number = 0;
-            this_thread_buffer().record(Event{.name = "n", .end_ns = 1, .thread_id = writer});
-            ++started;
+    Totals totals;
+    {
+        const Writers writers;
+        std::atomic<bool> stop{false};
+        std::atomic<int> clears{0};
+        std::thread clearer{[&stop, &clears] {
             while (!stop) {
-                ++number;
-                this_thread_buffer().record(Event{
-                    .name = "n", .start_ns = number, .end_ns = number + 1, .thread_id = writer});
+                // The pause lets the buffers fill, so exports have events to check.
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                global_buffer().clear();
+                ++clears;
             }
-        });
-    }
-    while (started < writer_count) {
-    }
-
-    std::size_t torn = 0;
-    std::size_t out_of_order = 0;
-    for (int round = 0; round < rounds; ++round) {
-        const auto events = global_buffer().events();
-        for (std::size_t i = 0; i < events.size(); ++i) {
-            if (events[i].end_ns != events[i].start_ns + 1) {
-                ++torn;
-            }
-            if (i > 0 && events[i].thread_id == events[i - 1].thread_id &&
-                events[i].start_ns != events[i - 1].start_ns + 1) {
-                ++out_of_order;
-            }
+        }};
+        while (totals.checked < enough_events || clears < enough_clears) {
+            check(totals);
         }
-        static_cast<void>(global_buffer().dropped());
-        global_buffer().clear();
+        stop = true;
+        clearer.join();
     }
-
-    stop = true;
-    for (std::thread& writer : writers) {
-        writer.join();
-    }
-    EXPECT_EQ(torn, 0U);
-    EXPECT_EQ(out_of_order, 0U);
+    EXPECT_EQ(totals.torn, 0U);
+    EXPECT_EQ(totals.out_of_order, 0U);
 }
