@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
@@ -41,6 +42,22 @@ void two_clock_reads(std::size_t iterations)
     }
 }
 
+// Saves a ready-made event every time round, so the clock is never read.
+// This times record on its own.
+void record_only(std::size_t iterations)
+{
+    const tracekit::detail::Event event{.name = "work",
+                                        .start_ns = 0,
+                                        .end_ns = 1,
+                                        .thread_id = tracekit::detail::current_thread_id()};
+    tracekit::detail::EventBuffer& buffer = tracekit::detail::this_thread_buffer();
+    volatile std::size_t sink = 0;
+    for (std::size_t i = 0; i < iterations; ++i) {
+        buffer.record(event);
+        sink = i;
+    }
+}
+
 void profiled(std::size_t iterations)
 {
     volatile std::size_t sink = 0;
@@ -52,7 +69,8 @@ void profiled(std::size_t iterations)
 
 // Splits the iterations between the threads and returns the nanoseconds one
 // iteration takes, as seen by the thread running it.
-double run_once(void (*work)(std::size_t), std::size_t thread_count)
+double run_once(void (*work)(std::size_t), std::size_t thread_count,
+                std::size_t events_per_iteration)
 {
     global_buffer().clear();
 
@@ -66,12 +84,14 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count)
             static_cast<void>(tracekit::detail::this_thread_buffer());
             ++ready;
             while (!start) {
+                // Wait here for the start signal.
             }
             work(total_iterations / thread_count);
         });
     }
 
     while (ready < thread_count) {
+        // Wait here until every thread is ready.
     }
 
     const auto begin = now_ns();
@@ -81,15 +101,27 @@ double run_once(void (*work)(std::size_t), std::size_t thread_count)
     }
     const auto elapsed = static_cast<double>(now_ns() - begin);
 
+    // Check the work really happened, after the timer has stopped.
+    const std::size_t expected =
+        total_iterations / thread_count * thread_count * events_per_iteration;
+    const std::size_t saved = global_buffer().events().size();
+    const std::size_t dropped = global_buffer().dropped();
+    if (saved != expected || dropped != 0) {
+        std::fprintf(stderr, "expected %zu events, saved %zu, dropped %zu\n", expected, saved,
+                     dropped);
+        std::exit(EXIT_FAILURE);
+    }
+
     return elapsed * static_cast<double>(thread_count) / static_cast<double>(total_iterations);
 }
 
 // The median ignores the odd run disturbed by something else on the machine.
-void report(const char* label, void (*work)(std::size_t), std::size_t thread_count)
+void report(const char* label, void (*work)(std::size_t), std::size_t thread_count,
+            std::size_t events_per_iteration)
 {
     std::array<double, repeats> results{};
     for (double& result : results) {
-        result = run_once(work, thread_count);
+        result = run_once(work, thread_count, events_per_iteration);
     }
     std::sort(results.begin(), results.end());
     std::printf("%-18s %zu thread(s): %8.1f ns per iteration\n", label, thread_count,
@@ -101,9 +133,10 @@ void report(const char* label, void (*work)(std::size_t), std::size_t thread_cou
 int main()
 {
     for (const std::size_t thread_count : {1U, 2U, 4U, 8U}) {
-        report("no profiling", baseline, thread_count);
-        report("two clock reads", two_clock_reads, thread_count);
-        report("TRACEKIT_SCOPE", profiled, thread_count);
+        report("no profiling", baseline, thread_count, 0);
+        report("two clock reads", two_clock_reads, thread_count, 0);
+        report("record only", record_only, thread_count, 1);
+        report("TRACEKIT_SCOPE", profiled, thread_count, 1);
         std::puts("");
     }
 }
