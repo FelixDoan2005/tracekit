@@ -5,18 +5,18 @@
 #include <cstdint>
 
 // extern "C" keeps the name readable in the assembly.
-extern "C" __declspec(noinline) void mca_record(tracekit::detail::EventBuffer& buffer,
-                                                const tracekit::detail::Event& event)
+extern "C" void mca_record(tracekit::detail::EventBuffer& buffer,
+                           const tracekit::detail::Event& event)
 {
     buffer.record(event);
 }
 
-extern "C" __declspec(noinline) std::int64_t mca_now_ns()
+extern "C" std::int64_t mca_now_ns()
 {
     return tracekit::detail::now_ns();
 }
 
-extern "C" __declspec(noinline) void mca_scope()
+extern "C" void mca_scope()
 {
     TRACEKIT_SCOPE("work");
 }
