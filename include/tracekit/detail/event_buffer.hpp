@@ -1,36 +1,60 @@
 #pragma once
 #include <tracekit/detail/event.hpp>
 
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <span>
 #include <vector>
 
 namespace tracekit::detail {
+// The epoch for a buffer that no registry owns. It never changes.
+inline const std::atomic<std::uint64_t> unchanging_epoch{0};
+
+// Only one thread may record into a buffer. Others may read it.
 class EventBuffer {
   public:
-    explicit EventBuffer(std::size_t capacity) : events_(capacity, Event{}) {}
+    explicit EventBuffer(std::size_t capacity,
+                         const std::atomic<std::uint64_t>& current_epoch = unchanging_epoch)
+        : events_(capacity, Event{}), current_epoch_(current_epoch)
+    {
+    }
 
     void record(const Event& event) noexcept
     {
-        // prevents race condition - two threads writing to the same slot.
-        const std::lock_guard lock{mutex_};
-        if (recorded_ < events_.size()) {
-            events_[recorded_] = event;
-            ++recorded_;
+        // A different epoch means clear was called, so this thread empties its own buffer.
+        const std::uint64_t current = current_epoch_.load(std::memory_order_acquire);
+        if (epoch_.load(std::memory_order_relaxed) != current) {
+            clear();
+            epoch_.store(current, std::memory_order_release);
+        }
+
+        // Only this thread changes the count, so reading it needs no ordering.
+        const std::size_t count = recorded_.load(std::memory_order_relaxed);
+        if (count < events_.size()) {
+            events_[count] = event;
+            // Release makes the event visible before the new count.
+            recorded_.store(count + 1, std::memory_order_release);
         } else {
-            ++dropped_;
+            dropped_.store(dropped_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         }
     }
 
-    // Resets the buffer without releasing allocated memory.
-    // Overwrites from index 0
+    // Only the recording thread may call this.
+    // It resets the buffer without releasing memory.
     void clear() noexcept
     {
-        const std::lock_guard lock{mutex_};
-        recorded_ = 0;
-        dropped_ = 0;
+        recorded_.store(0, std::memory_order_relaxed);
+        dropped_.store(0, std::memory_order_relaxed);
+    }
+
+    // False if clear was called after the last record.
+    [[nodiscard]] bool is_current() const noexcept
+    {
+        return epoch_.load(std::memory_order_acquire) ==
+               current_epoch_.load(std::memory_order_relaxed);
     }
 
     // Read-only access to buffer statistics (encapsulation)
@@ -38,22 +62,23 @@ class EventBuffer {
 
     [[nodiscard]] std::size_t dropped() const noexcept
     {
-        const std::lock_guard lock{mutex_};
-        return dropped_;
+        return dropped_.load(std::memory_order_relaxed);
     }
 
-    // The span covers the events recorded so far. Don't call clear() while using it.
+    // The span covers the events recorded so far.
     [[nodiscard]] std::span<const Event> events() const noexcept
     {
-        const std::lock_guard lock{mutex_};
-        return {events_.data(), recorded_};
+        return {events_.data(), recorded_.load(std::memory_order_acquire)};
     }
 
   private:
-    mutable std::mutex mutex_;
     std::vector<Event> events_;
-    std::size_t recorded_ = 0;
-    std::size_t dropped_ = 0;
+    std::atomic<std::size_t> recorded_ = 0;
+    std::atomic<std::size_t> dropped_ = 0;
+    // The epoch these events belong to.
+    std::atomic<std::uint64_t> epoch_ = 0;
+    // The epoch the registry is on now.
+    const std::atomic<std::uint64_t>& current_epoch_;
 };
 
 // Room for each thread. At 32 bytes an event, this is 8 MiB per thread.
@@ -67,18 +92,23 @@ class BufferRegistry {
     [[nodiscard]] std::shared_ptr<EventBuffer> add()
     {
         const std::lock_guard lock{mutex_};
-        buffers_.push_back(std::make_shared<EventBuffer>(default_capacity));
+        buffers_.push_back(std::make_shared<EventBuffer>(default_capacity, epoch_));
         return buffers_.back();
     }
 
     // A copy of every thread's events, one thread after another.
     [[nodiscard]] std::vector<Event> events() const
     {
+        // Still need this lock  clear could run while the exporter is still reading.
+        // Events not read yet could then be overwritten by new ones meaning epoch 1 data is lost by
+        // epoch 2 data.
         const std::lock_guard lock{mutex_};
         std::vector<Event> all;
         for (const auto& buffer : buffers_) {
-            const auto recorded = buffer->events();
-            all.insert(all.end(), recorded.begin(), recorded.end());
+            if (buffer->is_current()) {
+                const auto recorded = buffer->events();
+                all.insert(all.end(), recorded.begin(), recorded.end());
+            }
         }
         return all;
     }
@@ -88,7 +118,9 @@ class BufferRegistry {
         const std::lock_guard lock{mutex_};
         std::size_t total = 0;
         for (const auto& buffer : buffers_) {
-            total += buffer->dropped();
+            if (buffer->is_current()) {
+                total += buffer->dropped();
+            }
         }
         return total;
     }
@@ -98,13 +130,13 @@ class BufferRegistry {
     {
         const std::lock_guard lock{mutex_};
         std::erase_if(buffers_, [](const auto& buffer) { return buffer.use_count() == 1; });
-        for (const auto& buffer : buffers_) {
-            buffer->clear();
-        }
+        // No buffer is touched here, so each one keeps a single writer.
+        epoch_.fetch_add(1, std::memory_order_release);
     }
 
   private:
     mutable std::mutex mutex_;
+    std::atomic<std::uint64_t> epoch_ = 0;
     std::vector<std::shared_ptr<EventBuffer>> buffers_;
 };
 
