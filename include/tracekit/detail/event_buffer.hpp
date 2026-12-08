@@ -120,6 +120,9 @@ class BufferRegistry {
         }
     }
 
+    // Counts a scope that ended too late to be saved.
+    void count_late() noexcept { late_dropped_.fetch_add(1, std::memory_order_relaxed); }
+
     // A copy of every thread's events, one thread after another.
     [[nodiscard]] std::vector<Event> events() const
     {
@@ -140,7 +143,7 @@ class BufferRegistry {
     [[nodiscard]] std::size_t dropped() const
     {
         const std::lock_guard lock{mutex_};
-        std::size_t total = 0;
+        std::size_t total = late_dropped_.load(std::memory_order_relaxed);
         for (const auto& buffer : buffers_) {
             if (buffer->is_current()) {
                 total += buffer->dropped();
@@ -153,6 +156,7 @@ class BufferRegistry {
     void clear()
     {
         const std::lock_guard lock{mutex_};
+        late_dropped_.store(0, std::memory_order_relaxed);
         std::erase_if(buffers_, [](const auto& buffer) { return buffer.use_count() == 1; });
         // No buffer is touched here, so each one keeps a single writer.
         epoch_.fetch_add(1, std::memory_order_release);
@@ -161,21 +165,31 @@ class BufferRegistry {
   private:
     mutable std::mutex mutex_;
     std::atomic<std::uint64_t> epoch_ = 0;
+    std::atomic<std::size_t> late_dropped_ = 0;
     std::vector<std::shared_ptr<EventBuffer>> buffers_;
 };
 
 [[nodiscard]] inline BufferRegistry& global_buffer()
 {
-    static BufferRegistry registry;
-    return registry;
+    // Never destroyed, because threads may still be recording as the program exits.
+    static auto* const registry = new BufferRegistry;
+    return *registry;
 }
+
+// True once this thread's buffer holder has been destroyed.
+// A bool has no destructor, so it can still be read while the thread shuts down.
+inline thread_local bool thread_finished = false;
 
 // Shrinks the buffer when its thread exits.
 struct ThreadBuffer {
     std::shared_ptr<EventBuffer> buffer = global_buffer().add();
 
     ThreadBuffer() = default;
-    ~ThreadBuffer() { global_buffer().on_thread_exit(*buffer); }
+    ~ThreadBuffer()
+    {
+        thread_finished = true;
+        global_buffer().on_thread_exit(*buffer);
+    }
 
     ThreadBuffer(const ThreadBuffer&) = delete;
     ThreadBuffer& operator=(const ThreadBuffer&) = delete;
@@ -189,6 +203,12 @@ struct ThreadBuffer {
 {
     thread_local const ThreadBuffer mine;
     return *mine.buffer;
+}
+
+// Null once the thread is shutting down.
+[[nodiscard]] inline EventBuffer* this_thread_buffer_if_alive()
+{
+    return thread_finished ? nullptr : &this_thread_buffer();
 }
 
 } // namespace tracekit::detail
