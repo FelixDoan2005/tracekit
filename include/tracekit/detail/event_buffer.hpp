@@ -11,6 +11,10 @@
 #include <vector>
 
 namespace tracekit::detail {
+// Stops the build if these atomics would hide a lock inside.
+static_assert(std::atomic<std::size_t>::is_always_lock_free);
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+
 // The epoch for a buffer that no registry owns. It never changes.
 inline const std::atomic<std::uint64_t> unchanging_epoch{0};
 
