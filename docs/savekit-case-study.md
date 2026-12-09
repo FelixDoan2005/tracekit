@@ -25,6 +25,8 @@ Totals over 1000 save and load rounds, from Perfetto's area selection:
 | `wrap_payload` | adds header and checksum | 0.11 ms | 1% |
 | `parse_file` | checks header and checksum | 0.09 ms | 1% |
 
+![Perfetto's area selection, showing read_file at 10.88 s of 11.97 s](savekit-perfetto.png)
+
 Three more runs gave the same picture: `read_file` was 89% to 92% of the time.
 Reading the file took about 17 times longer than writing it.
 
