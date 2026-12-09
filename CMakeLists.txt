@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(tracekit
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Lightweight header-only C++20 instrumentation profiler"
     LANGUAGES CXX
 )

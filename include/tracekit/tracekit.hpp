@@ -7,8 +7,8 @@
 // This is the single public header; include <tracekit/tracekit.hpp>.
 
 // Keep in sync with project(VERSION ...) in the root CMakeLists.txt.
-#define TRACEKIT_VERSION_MAJOR 0
-#define TRACEKIT_VERSION_MINOR 1
+#define TRACEKIT_VERSION_MAJOR 1
+#define TRACEKIT_VERSION_MINOR 0
 #define TRACEKIT_VERSION_PATCH 0
 
 namespace tracekit {
