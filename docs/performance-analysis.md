@@ -46,7 +46,7 @@ Two `static_assert`s check that the atomics are always lock-free.
 
 Each thread's buffer is also aligned to 64 bytes, so threads never write to the same cache line.
 On 8 threads this took a scope from 77.7 to 61.0 ns, with no change on 1 or 2 threads.
-This fits false sharing, but hasn't been confirmed with hardware counters.
+Section 3 confirms this was false sharing.
 
 ## 2. Reading the processor's timestamp counter
 
@@ -82,6 +82,38 @@ With the fence on the end read only, it measured about 54 ns, the same as fencin
 
 The old clock got slower with more threads and the new one barely changed. The cause was not investigated.
 
+## 3. Confirming false sharing
+
+Section 1 aligned each thread's buffer to 64 bytes. This section checks that the slowdown it fixed was really false sharing.
+No code changed. Each test removed `alignas(64)` from a copy of the headers and compared it with the real ones.
+
+**Where the buffers land.** Each test started 8 threads and printed where their buffers were in memory, 20 times.
+
+| | Runs where one thread's count shared a cache line with another thread's buffer |
+|---|---|
+| Without `alignas(64)` | 9 of 20 |
+| With `alignas(64)` | 0 of 20 |
+
+Without alignment each buffer is 56 bytes, and the allocator often placed them 80 bytes apart.
+Where they land changes from run to run, which is why the unaligned benchmark jumped between fast and slow.
+
+**A controlled test.** Two threads, on the two performance cores, recorded into two buffers placed side by side.
+Intel VTune 2026.7 counted hardware events while it ran.
+
+| | Without `alignas(64)` | With `alignas(64)` |
+|---|---|---|
+| Time per record | 3.3 ns | 1.5 ns |
+| Instructions | 10.05 billion | 10.04 billion |
+| Reference cycles (performance cores) | 2.72 billion | 1.53 billion |
+| Loads of a line another core had modified (`MEM_LOAD_L3_HIT_RETIRED.XSNP_FWD`) | about 800,000 | 0 |
+
+Both did the same work, but the unaligned version needed about 1.8 times the cycles.
+Only the unaligned version read cache lines modified by the other core, which is false sharing.
+
+VTune samples events, so the 800,000 is an estimate from 40 samples.
+The write side (`OCR.DEMAND_RFO.L3_HIT.SNOOP_HITM`) was requested but not reported, so only reads were counted.
+The counted reads alone don't account for all the extra time.
+
 ## llvm-mca
 
 `make mca` writes reports to `build/mca/` (needs `clang-cl` and `llvm-mca` on `PATH`).
@@ -92,5 +124,6 @@ The clock and scope paths still contain calls, so their reports are not real cos
 
 - One laptop and one compiler. 4 and 8 threads include efficiency cores.
 - Only time per thread is reported, up to 8 threads.
-- Cache behaviour and memory use were not measured.
+- Memory use was not measured. Cache behaviour was measured only for false sharing (section 3).
+- The hardware counters were read with two threads on the performance cores only.
 - The timestamp counter is used on x86-64 only. ARM, including Apple Silicon, still uses `steady_clock`.
