@@ -22,6 +22,7 @@ set(JSON_Install OFF CACHE BOOL "" FORCE) # never install it with Tracekit
 FetchContent_MakeAvailable(googletest nlohmann_json)
 
 add_executable(tracekit_tests
+    test_clock.cpp
     test_disabled.cpp
     test_event_buffer.cpp
     test_instrumentation.cpp
