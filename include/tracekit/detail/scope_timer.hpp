@@ -25,7 +25,7 @@ class ScopeTimer {
 
     ~ScopeTimer()
     {
-        event_.end_ns = now_ns();
+        event_.end_ns = now_ns_after_work();
         if (buffer_ != nullptr) {
             buffer_->record(event_);
         } else {
