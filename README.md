@@ -72,34 +72,30 @@ target_link_libraries(my_app PRIVATE tracekit::tracekit)
 
 ## What it costs
 
-A profiler that slows your program down too much gives you misleading results, so I measured it. This is the cost of one `TRACEKIT_SCOPE`:
+A profiler that slows your program down too much gives you misleading results, so I measured it. This is the cost of one `TRACEKIT_SCOPE`, in nanoseconds:
 
-| Threads | One shared buffer | One buffer per thread (now) |
-|---------|-------------------|-----------------------------|
-| 1       | ~47 ns            | ~50 ns                      |
-| 2       | ~120 ns           | ~50-70 ns                   |
-| 4       | ~400 ns           | ~75 ns                      |
-| 8       | ~1,165 ns         | ~90-115 ns                  |
+| Threads | Before (one mutex per buffer) | Now | Faster by |
+|---|---|---|---|
+| 1 | 49.6 | 27.4 | 1.8× |
+| 2 | 55.1 | 27.7 | 2.0× |
+| 4 | 93.8 | 36.4 | 2.6× |
+| 8 | 120.0 | 38.9 | 3.1× |
 
-On one thread, about 30 ns of that is just reading the clock twice.
+Two changes got it there:
+- **Removing the lock.** Each thread already had its own buffer, but recording still locked a mutex. Now it doesn't.
+- **Reading the CPU's timestamp counter** instead of `steady_clock`. This made reading the clock 1.9 to 2.6 times faster, and on Windows very short scopes are no longer recorded as 0 ns.
 
-The first version had every thread record into one buffer behind a mutex. That was correct, but threads spent most of their time queueing for the lock. Giving each thread its own buffer made it 10 to 13 times faster on 8 threads.
+Measured on an Intel i5-1335U, Windows 11, clang-cl, Release build. The two columns come from separate measurement runs. Your numbers will differ. The full method, before/after tables and false-sharing evidence are in [docs/performance-analysis.md](docs/performance-analysis.md).
 
-The lock does matter, though. With it removed from the shared version, 8 threads recording at once lost roughly two thirds of their events.
+## Case study: Savekit
 
-Measured on Windows 11 with MSVC, Release build, median of 9 runs. Your numbers will differ. To get them:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target tracekit_benchmark
-```
-
-Then run `tracekit_benchmark` from `build/benchmarks` (or `build/benchmarks/Release` with Visual Studio).
+I used Tracekit on my save library, [Savekit](https://github.com/FelixDoan2005/savekit). One trace showed that reading files took 91% of the save and load time. See [docs/savekit-case-study.md](docs/savekit-case-study.md).
 
 ## How it works
 
 - A macro creates a small timer object. It notes the time when created and records the result when it goes out of scope, so early returns and exceptions are covered.
-- Each thread writes to its own fixed-size buffer, allocated on its first timed scope.
+- Each thread writes to its own fixed-size buffer, without locks, allocated on its first timed scope.
+- On x86-64, times come from the CPU's timestamp counter, calibrated once against `steady_clock`. Other CPUs use `steady_clock`.
 - Nesting isn't tracked while your program runs. Perfetto works it out from the timestamps.
 - Saving combines all the buffers and writes them as Chrome Trace JSON.
 
@@ -125,7 +121,7 @@ CI builds and tests with GCC, Clang, MSVC and AppleClang, runs the tests under A
 
 ## About this project
 
-I built Tracekit to practise C++, and because I like efficiency: finding bottlenecks and fixing them. I plan to use it in future C++ projects where speed matters.
+I built Tracekit to practise C++, and because I like efficiency: finding bottlenecks and fixing them. I've since used it on my save library, Savekit, where it found the step taking 91% of the time. I plan to keep using it in future C++ projects where speed matters.
 
 ## Licence
 
